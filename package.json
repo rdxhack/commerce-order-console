@@ -1,0 +1,26 @@
+{
+  "name": "commerce-order-console",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "db:migrate": "npm run db:migrate -w backend",
+    "db:seed": "npm run db:seed -w backend",
+    "db:status": "npm run db:status -w backend",
+    "db:studio": "npm run db:studio -w backend",
+    "test": "npm run test -w backend && npm run test -w frontend",
+    "test:backend": "npm run test -w backend",
+    "test:frontend": "npm run test -w frontend",
+    "test:e2e": "playwright test",
+    "test:e2e:screenshots": "E2E_SCREENSHOTS=1 playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "concurrently": "^9.1.0",
+    "typescript": "^5.7.2"
+  }
+}

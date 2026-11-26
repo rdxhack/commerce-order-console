@@ -1,0 +1,42 @@
+{
+  "name": "backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=../.env src/server.ts",
+    "start": "node --env-file=../.env --import tsx src/server.ts",
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:generate": "node --env-file=../.env ../node_modules/prisma/build/index.js generate",
+    "db:migrate": "node --env-file=../.env ../node_modules/prisma/build/index.js migrate dev",
+    "db:deploy": "node --env-file=../.env ../node_modules/prisma/build/index.js migrate deploy",
+    "db:status": "node --env-file=../.env ../node_modules/prisma/build/index.js migrate status",
+    "db:studio": "node --env-file=../.env ../node_modules/prisma/build/index.js studio",
+    "db:seed": "tsx --env-file=../.env prisma/seed.ts",
+    "test": "vitest run",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "schema": "prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "multer": "^2.5.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^22.10.2",
+    "@types/supertest": "^6.0.2",
+    "prisma": "^6.19.0",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+test-results
+playwright-report
+*.tsbuildinfo
+backend/uploads
+screenshots
+.codex
+.vscode
+.DS_Store
