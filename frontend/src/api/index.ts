@@ -2,7 +2,14 @@ import type { Customer, CustomerInput, DashboardSummary, ProductInput, OrderDeta
 import { request } from './client';
 
 export const api = {
-  products: async (search?: string) => (await request<Product[]>(`/products${search ? `?search=${encodeURIComponent(search)}` : ''}`)).data,
+  products: async (q: { search?: string; page?: number; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (q.search) params.set('search', q.search);
+    params.set('page', String(q.page ?? 1));
+    params.set('limit', String(q.limit ?? 12));
+    const { data, meta } = await request<Product[]>(`/products?${params}`);
+    return { products: data, pagination: meta.pagination as Pagination };
+  },
   orders: async (q: OrdersQuery = {}) => {
     const params = new URLSearchParams();
     if (q.search) params.set('search', q.search);

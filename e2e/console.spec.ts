@@ -4,7 +4,12 @@ test.describe.configure({ mode: 'serial' });
 
 // Screenshots are opt-in (`npm run test:e2e:screenshots`) so normal runs leave no files behind.
 const SHOTS = process.env.E2E_SCREENSHOTS === '1';
-const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `screenshots/${name}.png`, fullPage: true }); };
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  await page.evaluate(() => window.scrollTo(0, 0)); // start at the top of the page
+  await page.waitForTimeout(400); // let CSS transitions and toasts settle so shots are deterministic
+  await page.screenshot({ path: `screenshots/${name}.png`, fullPage: false });
+};
 const card = (page: Page, sku: string) => page.getByTestId(`product-${sku}`);
 
 async function stockOnProductsPage(page: Page, sku: string) {
@@ -272,19 +277,19 @@ test('09 customers: add, edit, order for a customer, filter orders, delete rules
 });
 
 /** Renders real PNG fixtures (coloured product "photos") using the browser itself, so no binary files are committed. */
-async function makePngs(browser: import('@playwright/test').Browser, labels: Array<[string, string]>) {
-  const p = await browser.newPage({ viewport: { width: 640, height: 480 } });
+async function makePngs(browser: import('@playwright/test').Browser, labels: Array<[string, string] | [string, string, number, number]>) {
   const files = [];
-  for (const [label, color] of labels) {
-    await p.setContent(`<body style="margin:0;display:grid;place-items:center;height:480px;background:${color};font:700 48px sans-serif;color:white">${label}</body>`);
+  for (const [label, color, w = 640, h = 480] of labels) {
+    const p = await browser.newPage({ viewport: { width: w, height: h } });
+    await p.setContent(`<body style="margin:0;display:grid;place-items:center;height:${h}px;background:${color};font:700 48px sans-serif;color:white">${label}</body>`);
     files.push({ name: `${label.toLowerCase().replace(/\W+/g, '-')}.png`, mimeType: 'image/png', buffer: await p.screenshot({ type: 'png' }) });
+    await p.close();
   }
-  await p.close();
   return files;
 }
 
 test('10 product images: upload at creation, view details, add more, set primary, delete', async ({ page, browser }) => {
-  const [front, side, back, box] = await makePngs(browser, [['Front', '#2563eb'], ['Side', '#059669'], ['Back', '#d97706'], ['Box', '#7c3aed']]);
+  const [front, side, back, box] = await makePngs(browser, [['Front', '#2563eb'], ['Tall', '#059669', 480, 640], ['Wide', '#d97706', 900, 360], ['Box', '#7c3aed']]);
   await page.goto('/products');
   await page.getByRole('button', { name: /Add Product/ }).click();
   await page.getByLabel('SKU').fill('PROD-H');
@@ -302,7 +307,7 @@ test('10 product images: upload at creation, view details, add more, set primary
   await page.getByRole('dialog').getByRole('button', { name: 'Add product' }).click();
 
   // the catalogue card now shows the primary image and links to the details page
-  await expect(card(page, 'PROD-H').locator('img')).toHaveAttribute('src', /\/uploads\/.+\.png$/);
+  await expect(card(page, 'PROD-H').locator('img')).toHaveAttribute('src', /\/uploads\/.+\.png\?w=640$/); // card-sized variant
   await page.getByRole('link', { name: 'Studio Speaker', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Studio Speaker' })).toBeVisible();
   await expect(page.getByTestId('product-price')).toHaveText('₹4,500.00');
@@ -311,6 +316,21 @@ test('10 product images: upload at creation, view details, add more, set primary
   const big = page.getByLabel('Product images').locator('img').first();
   await expect(big).toHaveJSProperty('complete', true);
   expect(await big.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(100); // the file is really served and decodes
+
+  // the browser really receives resized WebP variants (never the original) for each block
+  const base = (await big.getAttribute('src'))!.split('?')[0]!;
+  for (const w of [160, 640]) {
+    const res = await page.request.get(`${base}?w=${w}`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toContain('image/webp');
+  }
+  expect((await page.request.get(`${base}?w=777`)).status()).toBe(400);
+  // a 64px thumbnail gets a small variant (160px, or the 320px one the browser already cached from the catalogue card) -
+  // never the full-size file; the main viewer gets a large one
+  const picked = await page.getByLabel('Image thumbnails').locator('img').first().evaluate((el: HTMLImageElement) => el.currentSrc);
+  expect(picked).toMatch(/\?w=(160|320)$/);
+  expect(await big.evaluate((el: HTMLImageElement) => el.currentSrc)).toMatch(/\?w=(640|1280)$/);
+  await expect(page.getByTestId('image-size-guide')).toContainText('1200 × 900');
 
   // add two more images
   await page.getByLabel('Add images file input').setInputFiles([back!, box!]);
@@ -323,7 +343,8 @@ test('10 product images: upload at creation, view details, add more, set primary
   await page.getByRole('button', { name: 'Make image 3 primary' }).click();
   await expect.poll(async () => thumbs.evaluateAll((els) => els.map((e) => (e as HTMLImageElement).getAttribute('src'))))
     .toEqual([before[2], before[0], before[1], before[3]]); // the 3rd file is now first; the rest keep their relative order
-  await expect(page.getByLabel('Product images').locator('img').first()).toHaveAttribute('src', before[2]!); // main viewer shows it
+  const baseOf = (src: string | null) => (src ?? '').split('?')[0]; // main viewer and thumbnails use different sizes of the same file
+  await expect(page.getByLabel('Product images').locator('img').first()).toHaveAttribute('src', new RegExp(`^${baseOf(before[2]!)}\\?w=1280$`)); // main viewer shows it
   await shot(page, '19-product-details-gallery');
 
   // delete one
@@ -425,4 +446,46 @@ test('13 create a customer on the fly from the order form and use it immediately
   await page.getByRole('button', { name: 'Place Order' }).click();
   await page.getByRole('link', { name: 'View order' }).click();
   await expect(page.getByLabel('Ship to')).toContainText('9 Lake Road');
+});
+
+test('14 the product catalogue is paginated (API and both product screens)', async ({ page, request }) => {
+  // 14 extra products on top of the seed => more than one page of 12
+  const created: string[] = [];
+  for (let i = 1; i <= 14; i++) {
+    const res = await request.post(`${API}/products`, { data: { sku: `PAGE-${String(i).padStart(2, '0')}`, name: `Paged Item ${i}`, price: '10', stockQuantity: 5 } });
+    expect(res.status()).toBe(201);
+    created.push((await res.json()).data.id);
+  }
+  try {
+    // API contract
+    const first = await (await request.get(`${API}/products?page=1&limit=12`)).json();
+    expect(first.data).toHaveLength(12);
+    expect(first.pagination).toMatchObject({ page: 1, limit: 12, totalPages: 2 });
+    expect(first.pagination.total).toBeGreaterThanOrEqual(14);
+    expect((await request.get(`${API}/products?limit=500`)).status()).toBe(400);
+
+    // Products page
+    await page.goto('/products');
+    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText(/Page 2 of 2/)).toBeVisible();
+    const onPage2 = await page.getByRole('article').count();
+    expect(onPage2).toBeGreaterThan(0);
+    expect(onPage2).toBeLessThan(12);
+    await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+
+    // searching narrows the results and returns to page 1
+    await page.getByLabel('Search products').fill('Paged Item 1');
+    await expect(page.getByText(/Page 1 of 1/)).toBeVisible();
+    await expect(page.getByRole('article').first()).toContainText('Paged Item 1');
+
+    // Create Order page pages too (10 per page)
+    await page.goto('/create-order');
+    await expect(page.getByRole('article')).toHaveCount(10);
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText(/Page 2 of/)).toBeVisible();
+  } finally {
+    for (const id of created) await request.delete(`${API}/products/${id}`); // never ordered => removed
+  }
 });

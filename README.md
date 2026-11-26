@@ -4,6 +4,19 @@ Browser-based order management for store operations teams, replacing spreadsheet
 
 > **New to the codebase?** Read [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md): how it fits together, Prisma and `new PrismaClient()` explained, the schema, migrations, seeding, a request walkthrough, and how to add features.
 
+## Screenshots
+
+Real captures of the running app (taken by the Playwright E2E suite).
+
+| | |
+|---|---|
+| **Dashboard** — live counts by status, recent orders, low-stock products<br>![Dashboard](docs/images/dashboard.png) | **Create order** — catalogue with stock, cart with server-verified total, required customer with shipping details<br>![Create order](docs/images/create-order.png) |
+| **Insufficient stock** — the whole order is rejected, the product is named, and nothing changes<br>![Insufficient stock](docs/images/insufficient-stock.png) | **Orders** — search by reference combined with a status filter, paginated<br>![Orders](docs/images/orders-search-filter.png) |
+| **Order details** — price snapshots, ship-to address, timeline, and only the actions the server allows<br>![Order details](docs/images/order-details.png) | **Product gallery** — multiple images, primary image, price and stock<br>![Product gallery](docs/images/product-gallery.png) |
+| **Customer picker** — searchable, keyboard accessible; flags customers missing shipping details<br>![Customer picker](docs/images/customer-picker.png) | |
+
+The product "photos" are plain coloured test images generated during the test run. To regenerate every screen yourself: `npm run test:e2e:screenshots` (writes to the git-ignored `screenshots/`).
+
 ## Tech stack
 - **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, react-hot-toast, lucide-react
 - **Backend:** Node.js, Express 5, TypeScript, Zod, Prisma
@@ -39,8 +52,8 @@ The seed only inserts missing SKUs (`upsert` with an empty `update`), so re-runn
 
 ## Tests
 ```bash
-npm run test:backend    # 88 API/integration tests (real Postgres, incl. concurrency, rollback, image uploads)
-npm run test:frontend   # 50 component tests
+npm run test:backend    # 106 API/integration tests (real Postgres, incl. concurrency, rollback, image uploads)
+npm run test:frontend   # 66 component tests
 npm run test:e2e        # Playwright; first run: npx playwright install chromium
 npm run typecheck       # backend + frontend
 npm run db:status       # are all migrations applied?
@@ -53,14 +66,15 @@ All responses: `{ "success": true, "data": ..., [pagination|changed] }` or `{ "s
 
 | Method & path | Notes |
 |---|---|
-| `GET /api/products?search=` | Name/SKU, case-insensitive. Includes `stockStatus` (`OUT_OF_STOCK` =0, `LOW_STOCK` 1–5, `IN_STOCK` >5) |
+| `GET /api/products?search=&page=&limit=` | Paginated like orders and customers (`page` ≥ 1, default 1; `limit` 1–100, default 12; response includes `pagination: {page, limit, total, totalPages}`). Name/SKU search, case-insensitive, applied before paging; ordered by SKU; archived products excluded. Includes `stockStatus` (`OUT_OF_STOCK` =0, `LOW_STOCK` 1–5, `IN_STOCK` >5) |
 | `GET /api/products/:id` | 404 `PRODUCT_NOT_FOUND`; 400 for malformed UUID |
 | `POST /api/products` | Body `{ sku, name, description?, price, stockQuantity }` → **201**. SKU unique (409 `SKU_ALREADY_EXISTS`); price ≥ 0 with ≤ 2 decimals; stock whole number ≥ 0 |
 | `PATCH /api/products/:id` | Any subset of the fields above. `stockQuantity` is an absolute manual adjustment. Existing orders keep their price snapshots |
 | `POST /api/products/:id/images` | `multipart/form-data`, field `images` (1–5 files per request). JPEG/PNG/WebP/GIF, ≤ 5 MB each, max 8 per product → **201** with the updated product (`images[]`: `id, url, position`; `imageUrl`: primary or null). All-or-nothing: one bad file stores nothing. Errors: `INVALID_IMAGE` 400, `IMAGE_LIMIT_EXCEEDED` 409 |
 | `POST /api/products/:id/images/:imageId/primary` | Moves the image to the front (position 0 = primary / catalogue thumbnail) |
 | `DELETE /api/products/:id/images/:imageId` | Removes the row and the file |
-| `GET /uploads/<file>` | Serves stored images (`X-Content-Type-Options: nosniff`, long-lived cache; unique UUID names) |
+| `GET /uploads/<file>` | Serves the stored original (`X-Content-Type-Options: nosniff`, long-lived cache; unique UUID names) |
+| `GET /uploads/<file>?w=160\|320\|640\|1280` | The image **resized to that width** (aspect ratio kept, never enlarged) as WebP, EXIF rotation applied and **metadata (e.g. GPS) stripped**. Generated on first request and cached. Other widths → 400. Animated GIFs are served unchanged |
 | `DELETE /api/products/:id` | Never-ordered → removed (`result: "DELETED"`, SKU freed). Has order history → archived (`result: "ARCHIVED"`): hidden from catalogue/search/dashboard and rejected for new orders (404), but old orders and stock restoration on cancel keep working |
 | `GET /api/customers?search=&page=&limit=` | Search name/email/phone; each row has `orderCount` |
 | `GET /api/customers/:id` | Profile (every customer DTO includes `missingShippingFields`: empty = ready to ship to) + `orderCount` + `totalSpent` (excludes cancelled orders). 404 `CUSTOMER_NOT_FOUND` |
@@ -79,6 +93,18 @@ All responses: `{ "success": true, "data": ..., [pagination|changed] }` or `{ "s
 **Documented no-op:** repeating the current status (including cancelling an already-cancelled order) returns **200** with `"changed": false` and causes no stock or history change.
 
 ## Product images
+
+**Best upload size:** 4:3 landscape, **1200 × 900 px** (at least 600 × 450 px), JPEG/PNG/WebP, up to 5 MB. The upload form shows this and gives non-blocking advice for small or oddly shaped files.
+
+**How images are displayed:** every block uses a fixed shape and asks the server for the size it really needs, so large originals are never downloaded into small slots:
+
+| Block | Shape | Size requested | Fit |
+|---|---|---|---|
+| Catalogue card | 4:3 box | 640 px (srcset 320 / 640 / 1280) | centre-cropped for a uniform grid |
+| Product page main image | 4:3 box | 1280 px (srcset 640 / 1280) | whole image visible (letterboxed), never cropped |
+| Gallery thumbnails / cart / edit form | square (64 / 40 / 80 px) | 160 px (srcset 160 / 320) | cropped square |
+
+Resizing is done by the API with `sharp` on first request (`GET /uploads/<file>?w=…`) and cached under `<UPLOAD_DIR>/.cache`; deleting an image removes its cached sizes too. Because variants are derived on demand, images uploaded earlier work without any migration.
 Files are stored on local disk in `UPLOAD_DIR` (default `backend/uploads`, git-ignored) and referenced from `product_images`; the API serves them under `/uploads`. Uploads are held in memory, validated by **magic bytes** (the client-supplied type/filename is never trusted; SVG is rejected because it can carry scripts), and only then written under a random UUID name. The product row is locked while positions are assigned, so concurrent uploads can't exceed the 8-image limit, and files written before a failure are removed. Hard-deleting a never-ordered product removes its files; archiving keeps them. Back up the upload folder together with the database. For multi-server deployments you would swap this for object storage (S3/GCS) behind the same service functions.
 
 ## Architecture
@@ -126,5 +152,5 @@ I verified the concurrency tests are meaningful: removing the `FOR UPDATE` claus
 - The frontend cart is a plain controlled state (no form library); the server is the validation authority, the client checks are UX only.
 - Stock shown in the cart/catalogue can be stale; the server re-validates and the UI refreshes and explains any rejection.
 - Reference numbers may have gaps (sequence semantics).
-- Local-disk image storage (no CDN, no thumbnails/resizing): fine for a single-server store console, but large originals are served as-is.
+- Local-disk image storage with on-demand resizing (no CDN): fine for a single-server store console. The first request for each size pays the resize cost; the original is always kept as uploaded (including its metadata) and is served only if you request it without `?w=`.
 - Prisma emits a `package.json#prisma` deprecation warning (Prisma 7 migration to `prisma.config.ts` is future work).

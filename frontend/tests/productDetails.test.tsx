@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api';
 import { ApiError } from '../src/api/client';
 import { checkFiles } from '../src/components/products/ImagePicker';
+import { assessDimensions, resized, srcSet } from '../src/utils/images';
 import ProductDetails from '../src/pages/ProductDetails';
 import { product, renderApp } from './fixtures';
 
@@ -28,7 +29,7 @@ describe('Product details page', () => {
     expect(screen.getByText('Wireless Mouse description')).toBeInTheDocument();
     expect(screen.getByText('Low stock')).toBeInTheDocument();
     const main = screen.getAllByRole('img', { name: 'Wireless Mouse' })[0]!;
-    expect(main).toHaveAttribute('src', '/uploads/1.png');
+    expect(main).toHaveAttribute('src', '/uploads/1.png?w=1280');
     expect(screen.getByText('Primary')).toBeInTheDocument();
   });
 
@@ -37,7 +38,7 @@ describe('Product details page', () => {
     mocked.product.mockResolvedValue(withImages(3));
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Show image 3' }));
-    expect(screen.getAllByRole('img', { name: 'Wireless Mouse' })[0]).toHaveAttribute('src', '/uploads/3.png');
+    expect(screen.getAllByRole('img', { name: 'Wireless Mouse' })[0]).toHaveAttribute('src', '/uploads/3.png?w=1280');
   });
 
   it('shows a placeholder when there are no images', async () => {
@@ -113,5 +114,74 @@ describe('checkFiles', () => {
     const limited = checkFiles(files.slice(0, 4), 2);
     expect(limited.ok).toHaveLength(2);
     expect(limited.problems[0]).toMatch(/Only 2 more images/);
+  });
+});
+
+describe('image sizes per block', () => {
+  it('main viewer, thumbnails and the page each request an appropriately sized variant', async () => {
+    mocked.product.mockResolvedValue(withImages(2));
+    renderPage();
+    await screen.findByRole('heading', { name: 'Wireless Mouse' });
+    const main = screen.getAllByRole('img', { name: 'Wireless Mouse' })[0]!;
+    expect(main).toHaveAttribute('src', '/uploads/1.png?w=1280');
+    expect(main).toHaveAttribute('srcset', '/uploads/1.png?w=640 640w, /uploads/1.png?w=1280 1280w');
+    expect(main.className).toContain('aspect-[4/3]');
+    expect(main.className).toContain('object-contain'); // whole product visible, never cropped
+    const thumb = screen.getByAltText('Wireless Mouse thumbnail 2');
+    expect(thumb).toHaveAttribute('src', '/uploads/2.png?w=160'); // not the full-size original
+    expect(thumb).toHaveAttribute('sizes', '64px'); // tells the browser its real display width so it picks the small file
+    expect(thumb.className).toContain('object-cover');
+  });
+
+  it('shows the recommended upload size', async () => {
+    mocked.product.mockResolvedValue(withImages(0));
+    renderPage();
+    const guide = await screen.findByTestId('image-size-guide');
+    expect(guide).toHaveTextContent('1200 × 900 px');
+    expect(guide).toHaveTextContent('4:3');
+    expect(guide).toHaveTextContent('at least 600 × 450 px');
+  });
+
+  describe('dimension advice for chosen files', () => {
+    // Fake decoder: a file named "…-WxH.png" reports that size.
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
+      URL.revokeObjectURL = vi.fn();
+      vi.stubGlobal('Image', class {
+        naturalWidth = 0; naturalHeight = 0; onload: (() => void) | null = null;
+        set src(v: string) { const m = v.match(/-(\d+)x(\d+)\./); this.naturalWidth = Number(m?.[1]); this.naturalHeight = Number(m?.[2]); queueMicrotask(() => this.onload?.()); }
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('warns (without blocking) about small and badly shaped images, and stays quiet for a good one', async () => {
+      const user = userEvent.setup();
+      mocked.product.mockResolvedValue(withImages(0));
+      renderPage();
+      await user.upload(await screen.findByLabelText('Add images file input'), [file('tiny-300x200.png'), file('banner-3000x600.png'), file('good-1200x900.png')]);
+      const list = await screen.findByLabelText('Image size advice');
+      expect(list).toHaveTextContent('“tiny-300x200.png” is small (300 × 200px)');
+      expect(list).toHaveTextContent('“banner-3000x600.png” has a wide shape');
+      expect(list).not.toHaveTextContent('good-1200x900.png');
+      // all three are still selected and can be uploaded
+      expect(within(screen.getByLabelText('Selected images')).getAllByRole('img')).toHaveLength(3);
+      expect(screen.getByRole('button', { name: 'Upload 3 images' })).toBeEnabled();
+    });
+  });
+});
+
+describe('image helpers', () => {
+  it('builds resized URLs and srcsets', () => {
+    expect(resized('/uploads/a.jpg', 320)).toBe('/uploads/a.jpg?w=320');
+    expect(srcSet('/uploads/a.jpg', [160, 320])).toBe('/uploads/a.jpg?w=160 160w, /uploads/a.jpg?w=320 320w');
+  });
+
+  it.each([
+    [1200, 900, 0], [1600, 1200, 0], [1000, 800, 0], [800, 600, 0],      // good: 4:3-ish and big enough
+    [599, 450, 1], [300, 200, 1],                                          // too small
+    [3000, 600, 1], [600, 1800, 1],                                        // wrong shape
+    [200, 900, 2],                                                         // too small AND wrong shape
+  ])('assessDimensions(%i × %i) gives %i piece(s) of advice', (w, h, count) => {
+    expect(assessDimensions(w, h)).toHaveLength(count);
   });
 });

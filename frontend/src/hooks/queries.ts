@@ -5,7 +5,7 @@ import { ApiError } from '../api/client';
 import type { ImageChanges } from '../components/products/ImageManager';
 import type { CustomerInput, OrdersQuery, OrderStatus, ProductInput } from '../types';
 
-export const useProducts = (search?: string) => useQuery({ queryKey: ['products', search ?? ''], queryFn: () => api.products(search), placeholderData: keepPreviousData });
+export const useProducts = (q: { search?: string; page?: number; limit?: number } = {}) => useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), placeholderData: keepPreviousData });
 export const useOrders = (q: OrdersQuery) => useQuery({ queryKey: ['orders', q], queryFn: () => api.orders(q), placeholderData: keepPreviousData });
 export const useOrder = (id: string) => useQuery({ queryKey: ['order', id], queryFn: () => api.order(id) });
 export const useProduct = (id: string) => useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });

@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 5;
 export const MAX_IMAGES_PER_PRODUCT = 8;
+/** Widths (px) the server will resize to on request: thumbnails, cards, large views. A fixed whitelist stops anyone forcing unbounded work. */
+export const VARIANT_WIDTHS = [160, 320, 640, 1280] as const;
+export const variantCacheDir = () => path.join(uploadDir(), '.cache');
 
 export const uploadDir = () => path.resolve(process.env.UPLOAD_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../../uploads'));
 export const imageUrl = (filename: string) => `/uploads/${filename}`;
@@ -26,7 +29,12 @@ export async function saveImageFile(buf: Buffer, ext: string) {
   return filename;
 }
 
-/** Best-effort removal; a missing file is not an error. */
+/** Best-effort removal of the original and every cached resized variant; a missing file is not an error. */
 export async function removeImageFiles(filenames: string[]) {
-  await Promise.all(filenames.map((f) => unlink(path.join(uploadDir(), path.basename(f))).catch(() => undefined)));
+  const targets = filenames.flatMap((f) => {
+    const name = path.basename(f);
+    const base = name.replace(/\.[^.]+$/, '');
+    return [path.join(uploadDir(), name), ...VARIANT_WIDTHS.map((w) => path.join(variantCacheDir(), `${base}-${w}.webp`))];
+  });
+  await Promise.all(targets.map((t) => unlink(t).catch(() => undefined)));
 }

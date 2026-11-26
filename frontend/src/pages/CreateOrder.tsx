@@ -1,9 +1,10 @@
 import { CheckCircle2, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Cart from '../components/orders/Cart';
 import ProductCard from '../components/products/ProductCard';
 import { EmptyState, ErrorAlert, PageHeader, Skeleton } from '../components/ui';
+import Pagination from '../components/ui/Pagination';
 import { ApiError } from '../api/client';
 import CustomerFormDialog from '../components/customers/CustomerFormDialog';
 import CustomerPicker from '../components/customers/CustomerPicker';
@@ -17,7 +18,11 @@ const FIELD_LABELS: Record<string, string> = { phone: 'phone number', addressLin
 
 export default function CreateOrder() {
   const [search, setSearch] = useState('');
-  const { data: products, isLoading, error, refetch } = useProducts(useDebounced(search));
+  const [page, setPage] = useState(1);
+  const debounced = useDebounced(search.trim());
+  useEffect(() => setPage(1), [debounced]);
+  const { data: catalogue, isLoading, error, refetch } = useProducts({ search: debounced, page, limit: 10 });
+  const products = catalogue?.products;
   const cart = useCart();
   const [customerId, setCustomerId] = useState('');
   const { create: createCustomer, update: updateCustomer } = useCustomerMutations();
@@ -65,6 +70,7 @@ export default function CreateOrder() {
           {error && <ErrorAlert title="Could not load products" onRetry={() => refetch()}>{error.message}</ErrorAlert>}
           {isLoading && <div className="grid gap-4 sm:grid-cols-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-40" />)}</div>}
           {products && (products.length ? <div className="grid gap-4 sm:grid-cols-2">{products.map((p) => <ProductCard key={p.id} product={p} onAdd={cart.add} />)}</div> : <div className="card"><EmptyState title="No products match your search" /></div>)}
+          {catalogue && catalogue.pagination.total > 0 && <div className="card"><Pagination pagination={catalogue.pagination} onPage={setPage} /></div>}
         </section>
         <div className="lg:col-span-2">
           <div className="space-y-4 lg:sticky lg:top-6">

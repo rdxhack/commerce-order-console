@@ -1,5 +1,6 @@
 import { ImagePlus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { assessDimensions, MIN_SIZE, readDimensions, RECOMMENDED } from '../../utils/images';
 
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -27,8 +28,21 @@ interface Props { files: File[]; onChange: (files: File[]) => void; slotsLeft?: 
 export default function ImagePicker({ files, onChange, slotsLeft = 8, disabled, label = 'Images' }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [problems, setProblems] = useState<string[]>([]);
+  const [advice, setAdvice] = useState<Record<string, string[]>>({}); // file key -> non-blocking size advice
+  const key = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
   const previews = useMemo(() => files.map((f) => ({ file: f, url: URL.createObjectURL(f) })), [files]);
   useEffect(() => () => previews.forEach((p) => URL.revokeObjectURL(p.url)), [previews]);
+
+  // Read pixel sizes of the selected files and show advice (never blocks the upload).
+  useEffect(() => {
+    let cancelled = false;
+    files.filter((f) => !(key(f) in advice)).forEach(async (f) => {
+      const dims = await readDimensions(f);
+      if (!cancelled && dims) setAdvice((a) => ({ ...a, [key(f)]: assessDimensions(dims.width, dims.height) }));
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files]);
 
   const pick = (picked: FileList | null) => {
     if (!picked) return;
@@ -46,7 +60,13 @@ export default function ImagePicker({ files, onChange, slotsLeft = 8, disabled, 
       </button>
       <input ref={input} type="file" multiple accept={ALLOWED_IMAGE_TYPES.join(',')} className="sr-only" aria-label={`${label} file input`} onChange={(e) => pick(e.target.files)} />
       <p className="mt-1 text-xs text-slate-500">JPEG, PNG, WebP or GIF · up to 5 MB each · {slotsLeft} slot{slotsLeft === 1 ? '' : 's'} left</p>
+      <p className="text-xs text-slate-500" data-testid="image-size-guide">Best size: <strong>{RECOMMENDED.width} × {RECOMMENDED.height} px</strong> (4:3 landscape), at least {MIN_SIZE.width} × {MIN_SIZE.height} px. Images are resized automatically for each screen.</p>
       {problems.length > 0 && <ul role="alert" className="mt-2 list-disc pl-5 text-xs text-red-600">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      {files.some((f) => advice[key(f)]?.length) && (
+        <ul aria-label="Image size advice" className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-amber-700">
+          {files.flatMap((f) => (advice[key(f)] ?? []).map((a) => <li key={`${key(f)}-${a}`}>“{f.name}” {a}.</li>))}
+        </ul>
+      )}
       {previews.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Selected images">
           {previews.map(({ file, url }, i) => (

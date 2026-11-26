@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db.js';
 import { uploadDir } from '../src/utils/images.js';
@@ -157,5 +158,97 @@ describe('product images', () => {
     expect((await api().delete(`/api/products/${id}`)).body.data.result).toBe('ARCHIVED');
     expect(existsSync(fileOf(images[0].url))).toBe(true);
     expect((await upload(id, [[JPG, 'b.jpg']])).status).toBe(404); // archived products are read-only
+  });
+});
+
+describe('resized image variants (?w=)', () => {
+  const real = (w: number, h: number, format: 'png' | 'jpeg' = 'png') =>
+    sharp({ create: { width: w, height: h, channels: 3, background: { r: 200, g: 60, b: 60 } } })[format]().toBuffer();
+  const meta = async (buf: Buffer) => { const m = await sharp(buf).metadata(); return { width: m.width, height: m.height, format: m.format }; };
+  const uploadReal = async (sku: string, buf: Buffer, name: string) => (await upload(await idOf(sku), [[buf, name]])).body.data.images[0] as { id: string; url: string };
+  const binary = (res: any) => res.body as Buffer;
+  const get = (url: string) => api().get(url).buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); });
+
+  it('serves a resized WebP that keeps the aspect ratio', async () => {
+    const img = await uploadReal('PROD-A', await real(2000, 1500), 'big.png');
+    for (const w of [160, 320, 640, 1280]) {
+      const res = await get(`${img.url}?w=${w}`);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('image/webp');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['cache-control']).toContain('immutable');
+      expect(await meta(binary(res))).toEqual({ width: w, height: (w * 3) / 4, format: 'webp' });
+    }
+  });
+
+  it('is much smaller than the original and does not touch the original file', async () => {
+    const photo = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).jpeg({ quality: 95 }).toBuffer();
+    const img = await uploadReal('PROD-A', photo, 'photo.jpg');
+    const small = binary(await get(`${img.url}?w=320`));
+    const original = binary(await get(img.url));
+    expect(small.length).toBeLessThan(original.length / 5);
+    expect(await meta(original)).toMatchObject({ width: 3000, height: 2000, format: 'jpeg' });
+  });
+
+  it('never enlarges a small image', async () => {
+    const img = await uploadReal('PROD-A', await real(200, 100), 'tiny.png');
+    expect(await meta(binary(await get(`${img.url}?w=1280`)))).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it('applies EXIF rotation and strips metadata from the served variant', async () => {
+    const withExif = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#336699' } }).withMetadata({ orientation: 6, exif: { IFD0: { Copyright: 'secret-owner' } } }).jpeg().toBuffer();
+    const img = await uploadReal('PROD-A', withExif, 'rot.jpg');
+    const variant = binary(await get(`${img.url}?w=640`));
+    const m = await sharp(variant).metadata();
+    expect([m.width, m.height]).toEqual([200, 400]); // rotated upright
+    expect(m.exif).toBeUndefined();
+    expect(variant.includes(Buffer.from('secret-owner'))).toBe(false);
+  });
+
+  it('caches variants on disk and removes them when the image is deleted', async () => {
+    const productId = await idOf('PROD-A');
+    const img = await uploadReal('PROD-A', await real(900, 600), 'c.png');
+    await get(`${img.url}?w=160`); await get(`${img.url}?w=640`);
+    const base = path.basename(img.url).replace(/\.[^.]+$/, '');
+    const cached = [160, 640].map((w) => path.join(uploadDir(), '.cache', `${base}-${w}.webp`));
+    expect(cached.every(existsSync)).toBe(true);
+    expect((await api().delete(`/api/products/${productId}/images/${img.id}`)).status).toBe(200);
+    expect(cached.some(existsSync)).toBe(false);
+    expect(existsSync(path.join(uploadDir(), path.basename(img.url)))).toBe(false);
+  });
+
+  it('only allows the whitelisted widths', async () => {
+    const img = await uploadReal('PROD-A', await real(900, 600), 'w.png');
+    for (const bad of ['w=0', 'w=-5', 'w=999', 'w=abc', 'w=100000', 'w=']) {
+      const res = await api().get(`${img.url}?${bad}`);
+      expect(res.status, bad).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+  });
+
+  it('rejects path tricks and unknown files, and never exposes the cache folder', async () => {
+    expect((await api().get(`/uploads/${randomUUID()}.png?w=320`)).status).toBe(404);
+    expect((await api().get('/uploads/..%2f..%2fetc%2fpasswd?w=320')).status).toBe(404);
+    expect((await api().get('/uploads/not-a-uuid.png?w=320')).status).toBe(404);
+    const img = await uploadReal('PROD-A', await real(900, 600), 'x.png');
+    await get(`${img.url}?w=160`);
+    expect((await api().get(`/uploads/.cache/${path.basename(img.url).replace(/\.[^.]+$/, '')}-160.webp`)).status).toBe(404);
+  });
+
+  it('serves animated GIFs untouched (keeps the animation)', async () => {
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40, 7)]);
+    const img = await uploadReal('PROD-A', gif, 'anim.gif');
+    const res = await get(`${img.url}?w=160`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/gif');
+    expect(binary(res).equals(gif)).toBe(true);
+  });
+
+  it('falls back to the original for a corrupt image instead of failing', async () => {
+    const img = await uploadReal('PROD-A', PNG, 'fake.png'); // valid magic bytes, not decodable
+    const res = await get(`${img.url}?w=320`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/png');
+    expect(binary(res).equals(PNG)).toBe(true);
   });
 });

@@ -35,6 +35,45 @@ describe('seed', () => {
   });
 });
 
+describe('products API pagination', () => {
+  it('returns pagination metadata with the default page size (12)', async () => {
+    const res = await api().get('/api/products');
+    expect(res.body.data).toHaveLength(6);
+    expect(res.body.pagination).toEqual({ page: 1, limit: 12, total: 6, totalPages: 1 });
+  });
+
+  it('pages through the catalogue in SKU order without gaps or overlap', async () => {
+    const pages = [];
+    for (const page of [1, 2, 3]) {
+      const res = await api().get(`/api/products?page=${page}&limit=2`);
+      expect(res.body.pagination).toEqual({ page, limit: 2, total: 6, totalPages: 3 });
+      pages.push(...res.body.data.map((p: any) => p.sku));
+    }
+    expect(pages).toEqual(['PROD-A', 'PROD-B', 'PROD-C', 'PROD-D', 'PROD-E', 'PROD-F']);
+    expect((await api().get('/api/products?page=4&limit=2')).body.data).toEqual([]); // past the end: empty, not an error
+  });
+
+  it('applies search before paginating, so totals reflect the filter', async () => {
+    const res = await api().get('/api/products?search=prod-&limit=4&page=2');
+    expect(res.body.pagination).toEqual({ page: 2, limit: 4, total: 6, totalPages: 2 });
+    expect(res.body.data.map((p: any) => p.sku)).toEqual(['PROD-E', 'PROD-F']);
+    expect((await api().get('/api/products?search=mouse')).body.pagination.total).toBe(1);
+  });
+
+  it('excludes archived products from the totals', async () => {
+    const a = await productBySku('PROD-A');
+    await placeOrder([{ sku: 'PROD-A', quantity: 1 }]);
+    await api().delete(`/api/products/${a.id}`); // has order history -> archived
+    expect((await api().get('/api/products')).body.pagination.total).toBe(5);
+  });
+
+  it.each(['page=0', 'page=-1', 'page=abc', 'limit=0', 'limit=101'])('rejects %s with 400', async (q) => {
+    const res = await api().get(`/api/products?${q}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
 describe('products API', () => {
   it('searches by name or SKU, case-insensitively', async () => {
     expect((await api().get('/api/products?search=mouse')).body.data).toHaveLength(1);

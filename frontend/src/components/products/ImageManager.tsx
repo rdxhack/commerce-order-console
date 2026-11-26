@@ -1,6 +1,7 @@
 import { Undo2, X } from 'lucide-react';
-import type { ProductImage } from '../../types';
+import type { ProductImage as ProductImageData } from '../../types';
 import ImagePicker from './ImagePicker';
+import ProductImage from './ProductImage';
 
 export const MAX_IMAGES = 8;
 
@@ -8,7 +9,7 @@ export interface ImageChanges { files: File[]; removeIds: string[]; primaryId: s
 export const NO_IMAGE_CHANGES: ImageChanges = { files: [], removeIds: [], primaryId: null };
 
 interface Props {
-  existing: ProductImage[];
+  existing: ProductImageData[];
   value: { files: File[]; removeIds: string[]; primaryId: string };
   onChange: (next: { files: File[]; removeIds: string[]; primaryId: string }) => void;
   disabled?: boolean;
@@ -42,7 +43,7 @@ export default function ImageManager({ existing, value, onChange, disabled }: Pr
               return (
                 <li key={img.id} className="w-20 text-center" data-testid="existing-image">
                   <div className="relative">
-                    <img src={img.url} alt={`Current image ${i + 1}`} className={`h-20 w-20 rounded-lg border border-slate-200 object-cover ${removed ? 'opacity-30' : ''}`} />
+                    <ProductImage src={img.url} alt={`Current image ${i + 1}`} variant="thumb" displayPx={80} className={`h-20 w-20 border border-slate-200 ${removed ? 'opacity-30' : ''}`} />
                     <button type="button" disabled={disabled} onClick={() => toggleRemove(img.id)}
                       className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-800 p-0.5 text-white" aria-label={removed ? `Keep image ${i + 1}` : `Remove image ${i + 1}`}>
                       {removed ? <Undo2 size={12} /> : <X size={12} />}

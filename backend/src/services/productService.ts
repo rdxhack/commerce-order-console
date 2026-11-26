@@ -13,16 +13,20 @@ const withImages = { images: { orderBy: { position: 'asc' as const } } };
 const skuConflict = (sku?: string) => new AppError(409, 'SKU_ALREADY_EXISTS', sku ? `A product with SKU ${sku} already exists` : 'A product with this SKU already exists', sku ? { sku } : undefined);
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
-export async function listProducts(search?: string) {
-  const products = await prisma.product.findMany({
-    where: {
-      archivedAt: null,
-      ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' } }, { sku: { contains: search, mode: 'insensitive' } }] } : {}),
-    },
-    include: withImages,
-    orderBy: { sku: 'asc' },
-  });
-  return products.map(toProductDto);
+export async function listProducts(query: { search?: string; page: number; limit: number }) {
+  const where: Prisma.ProductWhereInput = {
+    archivedAt: null,
+    ...(query.search ? { OR: [{ name: { contains: query.search, mode: 'insensitive' } }, { sku: { contains: query.search, mode: 'insensitive' } }] } : {}),
+  };
+  const [total, products] = await prisma.$transaction([
+    prisma.product.count({ where }),
+    // sku is unique, so the order is total and pages never overlap or skip rows
+    prisma.product.findMany({ where, include: withImages, orderBy: { sku: 'asc' }, skip: (query.page - 1) * query.limit, take: query.limit }),
+  ]);
+  return {
+    products: products.map(toProductDto),
+    pagination: { page: query.page, limit: query.limit, total, totalPages: Math.max(1, Math.ceil(total / query.limit)) },
+  };
 }
 
 export async function getProduct(id: string) {

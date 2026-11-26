@@ -50,14 +50,14 @@ export default function ProductDetails() {
         } />
       <div className="grid gap-6 lg:grid-cols-2">
         <section aria-label="Product images" className="card p-4">
-          <ProductImage src={current?.url ?? null} alt={product.name} className="h-80" />
+          <ProductImage src={current?.url ?? null} alt={product.name} variant="main" />
           {gallery.length > 0 && (
             <ul className="mt-3 flex flex-wrap gap-2" aria-label="Image thumbnails">
               {gallery.map((img, i) => (
                 <li key={img.id} className="group relative">
                   <button type="button" onClick={() => setSelected(i)} aria-label={`Show image ${i + 1}`} aria-current={i === selected}
                     className={`block overflow-hidden rounded-lg border-2 ${i === selected ? 'border-blue-600' : 'border-transparent'}`}>
-                    <img src={img.url} alt={`${product.name} thumbnail ${i + 1}`} className="h-16 w-16 object-cover" />
+                    <ProductImage src={img.url} alt={`${product.name} thumbnail ${i + 1}`} variant="thumb" displayPx={64} className="h-16 w-16 !rounded-none" />
                   </button>
                   {i === 0 && <span className="absolute left-1 top-1 rounded bg-blue-600 px-1 text-[10px] font-medium text-white">Primary</span>}
                   <div className="mt-1 flex justify-center gap-1">

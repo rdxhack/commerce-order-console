@@ -493,6 +493,7 @@ Key ideas:
 | `P2002 Unique constraint failed` | Duplicate SKU/email. The API turns it into a 409 with a clear code |
 | TypeScript errors after a schema change | Run `npm run db:generate -w backend` to regenerate the client |
 | Images don't show after upload | Ensure the API is running and `/uploads` is proxied (Vite config) |
+| Images look cropped or blurry | Cards crop to 4:3 and the product page letterboxes; upload 4:3 images of at least 600 × 450 px (best 1200 × 900). Sizes are served by `GET /uploads/<file>?w=` (160, 320, 640, 1280) |
 | `Insufficient stock` when ordering | Working as intended — check the product's stock on the Products page |
 
 ---

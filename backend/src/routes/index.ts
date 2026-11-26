@@ -30,8 +30,8 @@ export function createApiRouter() {
   r.get('/health', (_req, res) => res.json(ok({ status: 'ok' })));
 
   r.get('/products', async (req, res) => {
-    const { search } = listProductsQuerySchema.parse(req.query);
-    res.json(ok(await products.listProducts(search)));
+    const { products: data, pagination } = await products.listProducts(listProductsQuerySchema.parse(req.query));
+    res.json(ok(data, { pagination }));
   });
   r.get('/products/:id', async (req, res) => {
     const { id } = idParamSchema.parse(req.params);

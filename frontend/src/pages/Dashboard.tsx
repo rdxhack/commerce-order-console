@@ -34,7 +34,7 @@ export default function Dashboard() {
           <div className="grid gap-6 lg:grid-cols-3">
             <section className="card lg:col-span-2" aria-label="Recent orders">
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><h2 className="font-semibold">Recent orders</h2><Link to="/orders" className="text-sm font-medium text-blue-600 hover:underline">View all</Link></div>
-              {data.recentOrders.length ? <OrdersTable orders={data.recentOrders} /> : <EmptyState title="No orders yet" hint="Create your first order to see it here." />}
+              {data.recentOrders.length ? <OrdersTable orders={data.recentOrders} compact /> : <EmptyState title="No orders yet" hint="Create your first order to see it here." />}
             </section>
             <section className="card" aria-label="Low stock">
               <h2 className="border-b border-slate-200 px-4 py-3 font-semibold">Low stock</h2>

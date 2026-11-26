@@ -15,7 +15,7 @@ export default function ProductCard({ product, onAdd, onEdit, onDelete }: Props)
   const qtyId = `qty-${product.id}`;
   return (
     <article className="card flex flex-col gap-3 p-4" data-testid={`product-${product.sku}`}>
-      <Link to={`/products/${product.id}`} aria-label={`View ${product.name}`} tabIndex={-1}><ProductImage src={product.imageUrl} alt={product.name} className="h-36" /></Link>
+      <Link to={`/products/${product.id}`} aria-label={`View ${product.name}`} tabIndex={-1}><ProductImage src={product.imageUrl} alt={product.name} variant="card" /></Link>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="font-medium"><Link to={`/products/${product.id}`} className="hover:text-blue-700 hover:underline">{product.name}</Link></h3>

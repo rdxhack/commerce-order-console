@@ -18,7 +18,7 @@ export default function Cart({ lines, total, busy, blockedReason, onQuantity, on
         <ul className="divide-y divide-slate-100">
           {lines.map(({ product, quantity }) => (
             <li key={product.id} className="flex items-center gap-2 px-4 py-3" data-testid={`cart-line-${product.sku}`}>
-              <ProductImage src={product.imageUrl} alt={product.name} className="h-10 w-10 shrink-0" />
+              <ProductImage src={product.imageUrl} alt={product.name} variant="thumb" displayPx={40} className="h-10 w-10 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{product.name}</p>
                 <p className="text-xs text-slate-500">{product.sku} · {formatMoney(product.price)} each</p>

@@ -15,6 +15,8 @@ export const product = (sku: string, name: string, price: string, stockQuantity:
   images: [], imageUrl: null,
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 });
+export const productPage = (products: Product[], page = 1, limit = 12) => ({ products, pagination: { page, limit, total: products.length, totalPages: Math.max(1, Math.ceil(products.length / limit)) } });
+
 export const PRODUCTS = [
   product('PROD-A', 'Wireless Mouse', '799.00', 5),
   product('PROD-B', 'Mechanical Keyboard', '2499.00', 0),

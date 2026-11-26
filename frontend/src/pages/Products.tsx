@@ -1,15 +1,21 @@
 import { Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ProductCard from '../components/products/ProductCard';
 import ProductFormDialog from '../components/products/ProductFormDialog';
 import { ConfirmDialog, EmptyState, ErrorAlert, PageHeader, Skeleton } from '../components/ui';
+import Pagination from '../components/ui/Pagination';
 import { useDebounced } from '../hooks/useDebounced';
 import { useProductMutations, useProducts, useSaveProduct } from '../hooks/queries';
 import type { Product } from '../types';
 
 export default function Products() {
   const [search, setSearch] = useState('');
-  const { data, isLoading, error, refetch } = useProducts(useDebounced(search));
+  const [page, setPage] = useState(1);
+  const debounced = useDebounced(search.trim());
+  useEffect(() => setPage(1), [debounced]);
+  const { data, isLoading, error, refetch } = useProducts({ search: debounced, page, limit: 12 });
+  // if the last item on a page was deleted, step back instead of showing an empty page
+  useEffect(() => { if (data && data.products.length === 0 && page > 1) setPage(data.pagination.totalPages); }, [data, page]);
   const { remove } = useProductMutations();
   const save = useSaveProduct();
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
@@ -27,9 +33,10 @@ export default function Products() {
       </div>
       {error && <ErrorAlert title="Could not load products" onRetry={() => refetch()}>{error.message}</ErrorAlert>}
       {isLoading && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-40" />)}</div>}
-      {data && (data.length
-        ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{data.map((p) => <ProductCard key={p.id} product={p} onEdit={setEditing} onDelete={setDeleting} />)}</div>
-        : <div className="card"><EmptyState title={search ? 'No products match your search' : 'No products yet'} hint={search ? undefined : 'Add your first product to start taking orders.'} /></div>)}
+      {data && (data.products.length
+        ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{data.products.map((p) => <ProductCard key={p.id} product={p} onEdit={setEditing} onDelete={setDeleting} />)}</div>
+        : <div className="card"><EmptyState title={debounced ? 'No products match your search' : 'No products yet'} hint={debounced ? undefined : 'Add your first product to start taking orders.'} /></div>)}
+      {data && data.pagination.total > 0 && <div className="card mt-4"><Pagination pagination={data.pagination} onPage={setPage} /></div>}
 
       {editing && (
         <ProductFormDialog

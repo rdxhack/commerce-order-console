@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api';
 import { ApiError } from '../src/api/client';
 import CreateOrder from '../src/pages/CreateOrder';
-import { CUSTOMER, INCOMPLETE_CUSTOMER, orderDetail, PRODUCTS, renderApp } from './fixtures';
+import { CUSTOMER, INCOMPLETE_CUSTOMER, orderDetail, PRODUCTS, productPage, renderApp } from './fixtures';
 
 vi.mock('../src/api', () => ({ api: { products: vi.fn(), createOrder: vi.fn(), customers: vi.fn(), customer: vi.fn(), createCustomer: vi.fn(), updateCustomer: vi.fn() } }));
 const mocked = vi.mocked(api, true);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocked.products.mockResolvedValue(PRODUCTS);
+  mocked.products.mockResolvedValue(productPage(PRODUCTS));
   mocked.customer.mockImplementation(async (id: string) => [CUSTOMER, INCOMPLETE_CUSTOMER].find((c) => c.id === id)!);
   mocked.customers.mockResolvedValue({ customers: [CUSTOMER, INCOMPLETE_CUSTOMER], pagination: { page: 1, limit: 100, total: 1, totalPages: 1 } });
 });

@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api';
 import { ApiError } from '../src/api/client';
 import Products from '../src/pages/Products';
-import { PRODUCTS, renderApp } from './fixtures';
+import { PRODUCTS, productPage, renderApp } from './fixtures';
 
 vi.mock('../src/api', () => ({ api: { products: vi.fn(), createProduct: vi.fn(), updateProduct: vi.fn(), deleteProduct: vi.fn(), uploadProductImages: vi.fn(), deleteProductImage: vi.fn(), setPrimaryImage: vi.fn() } }));
 const mocked = vi.mocked(api, true);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocked.products.mockResolvedValue(PRODUCTS);
+  mocked.products.mockResolvedValue(productPage(PRODUCTS));
 });
 
 it('renders the product catalogue with SKU, price, stock and stock status', async () => {
@@ -108,7 +108,7 @@ describe('product management', () => {
     beforeEach(() => {
       URL.createObjectURL = vi.fn(() => 'blob:x');
       URL.revokeObjectURL = vi.fn();
-      mocked.products.mockResolvedValue([withImages, PRODUCTS[1]!]);
+      mocked.products.mockResolvedValue(productPage([withImages, PRODUCTS[1]!]));
       mocked.updateProduct.mockResolvedValue(withImages);
       mocked.uploadProductImages.mockResolvedValue(withImages);
       mocked.deleteProductImage.mockResolvedValue(withImages);
@@ -178,5 +178,59 @@ describe('product management', () => {
       expect(mocked.deleteProductImage).not.toHaveBeenCalled();
       expect(mocked.updateProduct).not.toHaveBeenCalled();
     });
+  });
+
+  describe('pagination', () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...PRODUCTS[2]!, id: `id-${i}`, sku: `SKU-${String(i).padStart(2, '0')}`, name: `Item ${i}` }));
+    const serve = (q: { search?: string; page?: number; limit?: number } = {}) => {
+      const page = q.page ?? 1, limit = q.limit ?? 12;
+      return Promise.resolve({ products: many.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: many.length, totalPages: Math.ceil(many.length / limit) } });
+    };
+
+    it('requests the first page, shows the page size, and moves between pages', async () => {
+      const user = userEvent.setup();
+      mocked.products.mockImplementation(serve);
+      renderApp(<Products />);
+      expect(await screen.findByText('Item 0')).toBeInTheDocument();
+      expect(mocked.products).toHaveBeenLastCalledWith({ search: '', page: 1, limit: 12 });
+      expect(screen.getAllByRole('article')).toHaveLength(12);
+      expect(screen.getByText('1–12 of 30')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(await screen.findByText('Item 12')).toBeInTheDocument();
+      expect(mocked.products).toHaveBeenLastCalledWith({ search: '', page: 2, limit: 12 });
+      expect(screen.getByText('13–24 of 30')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(await screen.findByText('Item 24')).toBeInTheDocument();
+      expect(screen.getAllByRole('article')).toHaveLength(6);
+      expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    });
+
+    it('goes back to page 1 when the search changes', async () => {
+      const user = userEvent.setup();
+      mocked.products.mockImplementation(serve);
+      renderApp(<Products />);
+      await screen.findByText('Item 0');
+      await user.click(screen.getByRole('button', { name: 'Next page' }));
+      await screen.findByText('Item 12');
+      await user.type(screen.getByLabelText('Search products'), 'Item');
+      await waitFor(() => expect(mocked.products).toHaveBeenLastCalledWith({ search: 'Item', page: 1, limit: 12 }));
+    });
+  });
+
+  it('catalogue cards request a card-sized variant in a uniform 4:3 box', async () => {
+    const withImg = { ...PRODUCTS[0]!, images: [{ id: 'i1', url: '/uploads/a.png', position: 0 }], imageUrl: '/uploads/a.png' };
+    mocked.products.mockResolvedValue(productPage([withImg, PRODUCTS[1]!]));
+    renderApp(<Products />);
+    const img = await screen.findByRole('img', { name: 'Wireless Mouse' });
+    expect(img).toHaveAttribute('src', '/uploads/a.png?w=640');
+    expect(img).toHaveAttribute('srcset', '/uploads/a.png?w=320 320w, /uploads/a.png?w=640 640w, /uploads/a.png?w=1280 1280w');
+    expect(img).toHaveAttribute('sizes');
+    expect(img.className).toContain('aspect-[4/3]');
+    expect(img.className).toContain('object-cover');
+    // a product without an image gets a placeholder of the same shape
+    expect(screen.getByRole('img', { name: 'Mechanical Keyboard (no image)' }).className).toContain('aspect-[4/3]');
   });
 });
