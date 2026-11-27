@@ -1,6 +1,7 @@
-import { Search } from 'lucide-react';
+import { Download, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import ExportOrdersDialog from '../components/orders/ExportOrdersDialog';
 import OrdersTable from '../components/orders/OrdersTable';
 import Pagination from '../components/ui/Pagination';
 import { EmptyState, ErrorAlert, PageHeader, Skeleton } from '../components/ui';
@@ -14,6 +15,7 @@ export default function Orders() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'ALL' | OrderStatus>('ALL');
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
   const [params, setParams] = useSearchParams();
   const customerId = params.get('customerId') ?? undefined;
   const debounced = useDebounced(search.trim());
@@ -23,7 +25,8 @@ export default function Orders() {
 
   return (
     <>
-      <PageHeader title="Orders" subtitle="Search, filter and manage fulfilment" />
+      <PageHeader title="Orders" subtitle="Search, filter and manage fulfilment"
+        actions={<button className="btn-secondary" onClick={() => setExporting(true)}><Download size={16} aria-hidden /> Export CSV</button>} />
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="relative min-w-[14rem] flex-1 sm:max-w-sm">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -45,6 +48,7 @@ export default function Orders() {
           <Pagination pagination={data.pagination} onPage={setPage} />
         </div>
       )}
+      {exporting && <ExportOrdersDialog defaultStatus={status} onClose={() => setExporting(false)} />}
     </>
   );
 }

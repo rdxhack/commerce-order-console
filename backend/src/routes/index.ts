@@ -4,11 +4,13 @@ import { getDashboardSummary } from '../services/dashboardService.js';
 import * as orders from '../services/orderService.js';
 import * as customers from '../services/customerService.js';
 import * as products from '../services/productService.js';
+import * as reports from '../services/reportService.js';
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_UPLOAD } from '../utils/images.js';
 import {
   createCustomerSchema,
   createOrderSchema,
   createProductSchema,
+  exportOrdersQuerySchema,
   idParamSchema,
   imageParamSchema,
   listCustomersQuerySchema,
@@ -88,6 +90,25 @@ export function createApiRouter() {
     // Only productId + quantity are read; any client-supplied price/total is stripped by the schema.
     const input = createOrderSchema.parse(req.body);
     res.status(201).json(ok(await orders.createOrder(input)));
+  });
+  // Must be registered before '/orders/:id', otherwise "export" would be parsed as an order id.
+  r.get('/orders/export', async (req, res) => {
+    const filters = exportOrdersQuerySchema.parse(req.query);
+    const total = await reports.countForExport(filters); // validates size before any bytes are sent
+    const day = new Date().toISOString().slice(0, 10);
+    res.status(200);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="orders-${filters.status.toLowerCase()}-${day}.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Total-Count', String(total));
+    try {
+      await reports.streamOrdersCsv(filters, reports.responseWriter(res), { isClosed: () => res.destroyed });
+      res.end();
+    } catch (error) {
+      console.error('[export] failed mid-stream', error);
+      res.destroy(error as Error); // headers are already sent: abort so the browser reports a failed download instead of saving a truncated file as complete
+    }
   });
   r.get('/orders', async (req, res) => {
     const { orders: data, pagination } = await orders.listOrders(listOrdersQuerySchema.parse(req.query));

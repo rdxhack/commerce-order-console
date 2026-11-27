@@ -20,13 +20,41 @@ export const idParamSchema = z.object({ id: uuid });
 
 export const updateStatusSchema = z.object({ status: z.enum(['PLACED', 'PACKED', 'SHIPPED', 'CANCELLED']) });
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * A date filter bound: either a calendar date (YYYY-MM-DD, taken as that whole UTC day) or a full ISO date-time
+ * with offset (what the browser sends, so "today" means the user's local day). Impossible dates are rejected
+ * (JavaScript would silently turn 2026-02-31 into 2026-03-03).
+ */
+const dateBound = (endOfDay: boolean) =>
+  z.string().trim()
+    .refine((v) => {
+      if (!DATE_ONLY.test(v)) return z.string().datetime({ offset: true }).safeParse(v).success;
+      const d = new Date(`${v}T00:00:00.000Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+    }, 'Use a real date as YYYY-MM-DD, or an ISO date-time')
+    .transform((v) => (DATE_ONLY.test(v) ? new Date(`${v}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`) : new Date(v)));
+
+const fromBeforeTo = (v: { from?: Date; to?: Date }) => !v.from || !v.to || v.from.getTime() <= v.to.getTime();
+const FROM_BEFORE_TO = { message: '"from" must be on or before "to"', path: ['from'] };
+const ORDER_STATUS_FILTER = z.enum(['ALL', 'PLACED', 'PACKED', 'SHIPPED', 'CANCELLED']);
+
 export const listOrdersQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  status: z.enum(['ALL', 'PLACED', 'PACKED', 'SHIPPED', 'CANCELLED']).optional(),
+  status: ORDER_STATUS_FILTER.optional(),
   customerId: uuid.optional(),
+  from: dateBound(false).optional(),
+  to: dateBound(true).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
-});
+}).refine(fromBeforeTo, FROM_BEFORE_TO);
+
+/** GET /api/orders/export: same filters as the list (status + created-at range), no paging. */
+export const exportOrdersQuerySchema = z.object({
+  status: ORDER_STATUS_FILTER.default('ALL'),
+  from: dateBound(false).optional(),
+  to: dateBound(true).optional(),
+}).refine(fromBeforeTo, FROM_BEFORE_TO);
 
 export const listProductsQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),

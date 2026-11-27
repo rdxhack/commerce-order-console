@@ -13,7 +13,7 @@ Real captures of the running app (taken by the Playwright E2E suite).
 | **Dashboard** — live counts by status, recent orders, low-stock products<br>![Dashboard](docs/images/dashboard.png) | **Create order** — catalogue with stock, cart with server-verified total, required customer with shipping details<br>![Create order](docs/images/create-order.png) |
 | **Insufficient stock** — the whole order is rejected, the product is named, and nothing changes<br>![Insufficient stock](docs/images/insufficient-stock.png) | **Orders** — search by reference combined with a status filter, paginated<br>![Orders](docs/images/orders-search-filter.png) |
 | **Order details** — price snapshots, ship-to address, timeline, and only the actions the server allows<br>![Order details](docs/images/order-details.png) | **Product gallery** — multiple images, primary image, price and stock<br>![Product gallery](docs/images/product-gallery.png) |
-| **Customer picker** — searchable, keyboard accessible; flags customers missing shipping details<br>![Customer picker](docs/images/customer-picker.png) | |
+| **Export orders** — date range presets, status filter, live count, one-click CSV download<br>![Export orders](docs/images/export-orders.png) | **Customer picker** — searchable, keyboard accessible; flags customers missing shipping details<br>![Customer picker](docs/images/customer-picker.png) |
 
 The product "photos" are plain coloured test images generated during the test run. To regenerate every screen yourself: `npm run test:e2e:screenshots` (writes to the git-ignored `screenshots/`).
 
@@ -52,8 +52,8 @@ The seed only inserts missing SKUs (`upsert` with an empty `update`), so re-runn
 
 ## Tests
 ```bash
-npm run test:backend    # 106 API/integration tests (real Postgres, incl. concurrency, rollback, image uploads)
-npm run test:frontend   # 66 component tests
+npm run test:backend    # 143 API/integration tests (real Postgres, incl. concurrency, rollback, image uploads)
+npm run test:frontend   # 85 component tests
 npm run test:e2e        # Playwright; first run: npx playwright install chromium
 npm run typecheck       # backend + frontend
 npm run db:status       # are all migrations applied?
@@ -82,6 +82,7 @@ All responses: `{ "success": true, "data": ..., [pagination|changed] }` or `{ "s
 | `PATCH /api/customers/:id` | Any subset of the fields above |
 | `DELETE /api/customers/:id` | 409 `CUSTOMER_HAS_ORDERS` if the customer has orders |
 | `POST /api/orders` | Body `{ customerId, items:[{productId, quantity}] }` → **201**. **`customerId` is required** (400 `VALIDATION_ERROR` if missing). The customer must have phone, address line 1, city and postal code on file, otherwise 400 `CUSTOMER_DETAILS_INCOMPLETE` (`details.missing` lists the fields). Any client price/total is ignored. Unknown customer → 404. Nothing is written on any failure. The customer's name/phone/address is **snapshotted** onto the order as `shippingAddress` |
+| `GET /api/orders/export?status=&from=&to=` | **CSV download** of matching orders (`Content-Disposition: attachment`, UTF-8 with BOM so Excel shows ₹/accents correctly, CRLF line endings, `X-Total-Count` header). `status`: `ALL` (default) or one status. `from`/`to`: creation-time bounds, **inclusive**, either `YYYY-MM-DD` (whole UTC day) or an ISO date-time with offset (the UI sends the user's local day boundaries). One row per order, oldest first: reference, status, created (UTC), customer name/email/phone, units, total, items (`2 x Wireless Mouse (PROD-A); …`), ship-to, packed/shipped/cancelled timestamps. Streamed in batches of 500; refuses more than 100,000 rows (`EXPORT_TOO_LARGE`, 400). Bad dates or `from` after `to` → 400 JSON. The Orders list accepts the same `from`/`to`, so the count shown before downloading always equals the file |
 | `GET /api/orders?search=&status=&page=&limit=` | Newest first; `search` = partial, case-insensitive reference **or customer name**; `status` = `ALL\|PLACED\|PACKED\|SHIPPED\|CANCELLED`; `customerId` filters to one customer; `limit` ≤ 100 |
 | `GET /api/orders/:id` | Items (price snapshots), history, `allowedTransitions` |
 | `PATCH /api/orders/:id/status` | Body `{ status }` |
@@ -152,5 +153,6 @@ I verified the concurrency tests are meaningful: removing the `FOR UPDATE` claus
 - The frontend cart is a plain controlled state (no form library); the server is the validation authority, the client checks are UX only.
 - Stock shown in the cart/catalogue can be stale; the server re-validates and the UI refreshes and explains any rejection.
 - Reference numbers may have gaps (sequence semantics).
+- CSV export: times are UTC; cells that start with `= + - @` (or tab/CR) get a leading apostrophe so spreadsheets can't run them as formulas (this also shows a `'` before phone numbers that start with `+`). Orders created before customers were required export with blank customer columns. A hard cap of 100,000 rows keeps one export from loading the database; use a narrower range for more.
 - Local-disk image storage with on-demand resizing (no CDN): fine for a single-server store console. The first request for each size pays the resize cost; the original is always kept as uploaded (including its metadata) and is served only if you request it without `?w=`.
 - Prisma emits a `package.json#prisma` deprecation warning (Prisma 7 migration to `prisma.config.ts` is future work).

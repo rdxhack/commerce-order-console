@@ -489,3 +489,95 @@ test('14 the product catalogue is paginated (API and both product screens)', asy
     for (const id of created) await request.delete(`${API}/products/${id}`); // never ordered => removed
   }
 });
+
+/** Same RFC 4180 reading a spreadsheet would do. */
+function parseCsv(text: string): string[][] {
+  const t = text.replace(/^﻿/, '');
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]!;
+    if (quoted) { if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\r' && t[i + 1] === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+test('15 export orders as CSV: filter by date and status, and the file downloads to disk', async ({ page, request }) => {
+  const readDownload = async (download: import('@playwright/test').Download) => {
+    const path = await download.path();
+    const { readFile } = await import('node:fs/promises');
+    return readFile(path!, 'utf8');
+  };
+  const apiTotal = async (q: string) => (await (await request.get(`${API}/orders?limit=1${q}`)).json()).pagination.total as number;
+
+  // own data, so this test also passes when run on its own: one shipped and one cancelled order for a dedicated customer
+  const buyer = (await (await request.post(`${API}/customers`, { data: { ...BUYER, name: 'Export Buyer', email: `export.${Date.now()}@example.com` } })).json()).data;
+  const cable = (await (await request.get(`${API}/products?search=PROD-C`)).json()).data[0];
+  const place = async () => (await (await request.post(`${API}/orders`, { data: { customerId: buyer.id, items: [{ productId: cable.id, quantity: 1 }] } })).json()).data.id as string;
+  const shippedId = await place();
+  for (const next of ['PACKED', 'SHIPPED']) expect((await request.patch(`${API}/orders/${shippedId}/status`, { data: { status: next } })).status()).toBe(200);
+  expect((await request.post(`${API}/orders/${await place()}/cancel`)).status()).toBe(200);
+
+  await page.goto('/orders');
+  await page.getByRole('button', { name: /Export CSV/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export orders to CSV' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Last 30 days' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, '23-export-orders-dialog');
+
+  // 1) status = Shipped (default range: last 30 days). The announced count equals the API, the file equals the count.
+  await dialog.getByRole('radio', { name: 'Shipped' }).click();
+  const shippedTotal = await apiTotal('&status=SHIPPED');
+  expect(shippedTotal).toBeGreaterThan(0);
+  await expect(dialog.getByTestId('export-summary')).toContainText(`${shippedTotal} order${shippedTotal === 1 ? '' : 's'} will be exported`);
+  const [shipped] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: /Download CSV/ }).click()]);
+  expect(shipped.suggestedFilename()).toMatch(/^orders_\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}_shipped\.csv$/);
+  const shippedText = await readDownload(shipped);
+  expect(shippedText.startsWith('﻿')).toBe(true);
+  const shippedRows = parseCsv(shippedText);
+  expect(shippedRows[0]).toEqual(expect.arrayContaining(['Order Reference', 'Status', 'Customer Name', 'Order Total (INR)', 'Items']));
+  expect(shippedRows.length - 1).toBe(shippedTotal);
+  const status = shippedRows[0]!.indexOf('Status');
+  expect(shippedRows.slice(1).every((r) => r[status] === 'SHIPPED')).toBe(true);
+  expect(shippedRows.slice(1).some((r) => r.includes('Export Buyer'))).toBe(true);
+  await expect(page.getByRole('dialog')).toHaveCount(0); // closes after a successful download
+  await expect(page.getByText(/Downloaded \d+ orders? as CSV/)).toBeVisible();
+
+  // 2) all time + all statuses = every order in the system
+  await page.getByRole('button', { name: /Export CSV/ }).click();
+  await dialog.getByRole('button', { name: 'All time' }).click();
+  await dialog.getByRole('radio', { name: 'All statuses' }).click();
+  const everything = await apiTotal('');
+  await expect(dialog.getByTestId('export-summary')).toContainText(`${everything} orders will be exported`);
+  const [all] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: /Download CSV/ }).click()]);
+  expect(all.suggestedFilename()).toBe('orders_all-time_all.csv');
+  const allRows = parseCsv(await readDownload(all));
+  expect(allRows.length - 1).toBe(everything);
+  const refs = allRows.slice(1).map((r) => r[0]);
+  expect(new Set(refs).size).toBe(refs.length); // no duplicates
+  expect(new Set(allRows.slice(1).map((r) => r[status])).size).toBeGreaterThan(1); // several statuses present
+
+  // 3) the dialog explains and blocks an empty or backwards selection
+  await page.getByRole('button', { name: /Export CSV/ }).click();
+  await dialog.getByLabel('From').fill('2020-01-01');
+  await dialog.getByLabel('To').fill('2020-01-02');
+  await expect(dialog.getByText('No orders match these filters.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Download CSV/ })).toBeDisabled();
+  await dialog.getByLabel('From').fill('2026-12-31');
+  await dialog.getByLabel('To').fill('2026-01-01');
+  await expect(dialog.getByText('The start date must be on or before the end date.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Download CSV/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // 4) the endpoint itself: a direct request returns a CSV attachment, bad input returns a JSON error
+  const direct = await request.get(`${API}/orders/export?status=CANCELLED`);
+  expect(direct.status()).toBe(200);
+  expect(direct.headers()['content-type']).toContain('text/csv');
+  expect(direct.headers()['content-disposition']).toContain('attachment');
+  expect((await request.get(`${API}/orders/export?from=2026-02-31`)).status()).toBe(400);
+});

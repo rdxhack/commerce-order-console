@@ -8,7 +8,7 @@ import { uploadDir } from './utils/images.js';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true }));
+  app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true, exposedHeaders: ['Content-Disposition', 'X-Total-Count'] }));
   app.use(express.json({ limit: '64kb' }));
   app.get('/uploads/:file', imageVariantHandler); // ?w=<width> resized variants; falls through to the original otherwise
   app.use('/uploads', express.static(uploadDir(), {

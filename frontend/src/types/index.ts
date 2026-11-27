@@ -31,5 +31,7 @@ export interface DashboardSummary {
   lowStockCount: number; outOfStockCount: number;
   recentOrders: OrderSummary[]; lowStockProducts: Product[];
 }
-export interface OrdersQuery { search?: string; status?: OrderStatus | 'ALL'; customerId?: string; page?: number; limit?: number }
+export interface OrdersQuery { search?: string; status?: OrderStatus | 'ALL'; customerId?: string; from?: string; to?: string; page?: number; limit?: number }
+/** Filters for the CSV export: `from`/`to` are ISO date-times (inclusive). */
+export interface OrdersExportQuery { status: OrderStatus | 'ALL'; from?: string; to?: string }
 export interface CustomerInput { name: string; email: string; phone: string; addressLine1: string; addressLine2: string; city: string; state: string; postalCode: string; country: string }

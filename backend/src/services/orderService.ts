@@ -108,14 +108,22 @@ export async function getOrder(id: string) {
   return toOrderDetailDto(order);
 }
 
-export async function listOrders(query: { search?: string; status?: OrderStatus | 'ALL'; customerId?: string; page: number; limit: number }) {
-  const where: Prisma.OrderWhereInput = {
+export interface OrderFilters { search?: string; status?: OrderStatus | 'ALL'; customerId?: string; from?: Date; to?: Date }
+
+/** One definition of "which orders match", shared by the list and the CSV export so they always agree. `from`/`to` are inclusive bounds on creation time. */
+export function buildOrderWhere(query: OrderFilters): Prisma.OrderWhereInput {
+  return {
     ...(query.status && query.status !== 'ALL' ? { status: query.status } : {}),
     ...(query.customerId ? { customerId: query.customerId } : {}),
+    ...(query.from || query.to ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) } } : {}),
     ...(query.search
       ? { OR: [{ orderReference: { contains: query.search, mode: 'insensitive' } }, { customer: { name: { contains: query.search, mode: 'insensitive' } } }] }
       : {}),
   };
+}
+
+export async function listOrders(query: OrderFilters & { page: number; limit: number }) {
+  const where = buildOrderWhere(query);
   const [total, orders] = await prisma.$transaction([
     prisma.order.count({ where }),
     prisma.order.findMany({ where, include: { items: true, customer: true }, orderBy: [{ createdAt: 'desc' }, { orderReference: 'desc' }], skip: (query.page - 1) * query.limit, take: query.limit }),

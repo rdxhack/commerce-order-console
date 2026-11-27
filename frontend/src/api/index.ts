@@ -1,5 +1,5 @@
-import type { Customer, CustomerInput, DashboardSummary, ProductInput, OrderDetail, OrdersQuery, OrderStatus, OrderSummary, Pagination, Product } from '../types';
-import { request } from './client';
+import type { Customer, CustomerInput, DashboardSummary, ProductInput, OrderDetail, OrdersExportQuery, OrdersQuery, OrderStatus, OrderSummary, Pagination, Product } from '../types';
+import { download, request } from './client';
 
 export const api = {
   products: async (q: { search?: string; page?: number; limit?: number } = {}) => {
@@ -15,10 +15,18 @@ export const api = {
     if (q.search) params.set('search', q.search);
     if (q.status && q.status !== 'ALL') params.set('status', q.status);
     if (q.customerId) params.set('customerId', q.customerId);
+    if (q.from) params.set('from', q.from);
+    if (q.to) params.set('to', q.to);
     params.set('page', String(q.page ?? 1));
     params.set('limit', String(q.limit ?? 10));
     const { data, meta } = await request<OrderSummary[]>(`/orders?${params}`);
     return { orders: data, pagination: meta.pagination as Pagination };
+  },
+  exportOrders: async (q: OrdersExportQuery) => {
+    const params = new URLSearchParams({ status: q.status });
+    if (q.from) params.set('from', q.from);
+    if (q.to) params.set('to', q.to);
+    return download(`/orders/export?${params}`);
   },
   order: async (id: string) => (await request<OrderDetail>(`/orders/${id}`)).data,
   createOrder: async (items: Array<{ productId: string; quantity: number }>, customerId: string) =>

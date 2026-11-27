@@ -6,7 +6,8 @@ export const notFoundHandler: RequestHandler = (req, _res, next) => {
   next(new AppError(404, 'NOT_FOUND', `Route ${req.method} ${req.path} not found`));
 };
 
-export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) return next(error); // e.g. a streamed download already started: let Express close the connection
   let appError: AppError;
   if (error instanceof AppError) appError = error;
   else if (error instanceof ZodError) {

@@ -6,7 +6,7 @@ import type { ImageChanges } from '../components/products/ImageManager';
 import type { CustomerInput, OrdersQuery, OrderStatus, ProductInput } from '../types';
 
 export const useProducts = (q: { search?: string; page?: number; limit?: number } = {}) => useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), placeholderData: keepPreviousData });
-export const useOrders = (q: OrdersQuery) => useQuery({ queryKey: ['orders', q], queryFn: () => api.orders(q), placeholderData: keepPreviousData });
+export const useOrders = (q: OrdersQuery, enabled = true) => useQuery({ queryKey: ['orders', q], queryFn: () => api.orders(q), placeholderData: keepPreviousData, enabled });
 export const useOrder = (id: string) => useQuery({ queryKey: ['order', id], queryFn: () => api.order(id) });
 export const useProduct = (id: string) => useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });
 export const useCustomer = (id: string) => useQuery({ queryKey: ['customer', id], queryFn: () => api.customer(id), enabled: Boolean(id) });
